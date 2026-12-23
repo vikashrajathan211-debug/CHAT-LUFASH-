@@ -1,0 +1,137 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile and Chat Lufash personalization preferences.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown in sidebar and settings."
+        },
+        "email": {
+          "type": "string",
+          "description": "Optional email address from Google Sign-In."
+        },
+        "personalization": {
+          "type": "string",
+          "description": "Optional custom instructions for the AI assistant."
+        },
+        "language": {
+          "type": "string",
+          "description": "Preferred UI and response language code."
+        },
+        "themeMode": {
+          "type": "string",
+          "enum": ["DARK", "LIGHT", "SYSTEM"],
+          "description": "Theme preference for the app."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "displayName", "language", "themeMode", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "A chat conversation owned by a signed-in user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the conversation owner."
+        },
+        "title": {
+          "type": "string",
+          "description": "Conversation title displayed in the sidebar."
+        },
+        "lastMessagePreview": {
+          "type": "string",
+          "description": "Short preview snippet of the latest message."
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Whether the conversation is pinned in the sidebar."
+        },
+        "guestMigrated": {
+          "type": "boolean",
+          "description": "Whether this conversation originated from a local guest session."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "title", "pinned", "guestMigrated", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "A single message within a user's conversation.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owning user (denormalized for flat security rules)."
+        },
+        "conversationId": {
+          "type": "string",
+          "description": "Identifier of the parent conversation."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "assistant"],
+          "description": "Author role for the message."
+        },
+        "content": {
+          "type": "string",
+          "description": "Markdown or plain text message body."
+        },
+        "attachmentNames": {
+          "type": "array",
+          "description": "Bounded list of attached file or photo labels."
+        },
+        "modelName": {
+          "type": "string",
+          "description": "Optional identifier of the AI model that produced the reply."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "conversationId", "role", "content", "attachmentNames", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Private user profile and personalization preferences."
+    },
+    "/users/{userId}/conversations/{conversationId}": {
+      "schema": { "$ref": "Conversation" },
+      "description": "User-owned conversations synchronized across devices."
+    },
+    "/users/{userId}/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "ChatMessage" },
+      "description": "Messages inside a user-owned conversation."
+    }
+  }
+}

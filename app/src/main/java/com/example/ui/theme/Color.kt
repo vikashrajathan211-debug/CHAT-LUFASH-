@@ -1,0 +1,43 @@
+package com.example.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+// Chat Lufash — Premium Minimalist Dark Palette (ChatGPT Android inspired)
+val LufashObsidian = Color(0xFF0D0D0D)
+val LufashDrawerDark = Color(0xFF171717)
+val LufashSurfaceDark = Color(0xFF1E1E1E)
+val LufashComposerDark = Color(0xFF212121)
+val LufashUserBubbleDark = Color(0xFF2A2A2A)
+val LufashCodeBgDark = Color(0xFF141416)
+val LufashBorderDark = Color(0xFF2F2F32)
+val LufashBorderStrongDark = Color(0xFF424247)
+val LufashTextPrimaryDark = Color(0xFFECECEC)
+val LufashTextSecondaryDark = Color(0xFFA1A1AA)
+val LufashTextTertiaryDark = Color(0xFF71717A)
+val LufashAccentDark = Color(0xFFFFFFFF)
+val LufashOnAccentDark = Color(0xFF0D0D0D)
+val LufashErrorDark = Color(0xFFF87171)
+val LufashSuccessDark = Color(0xFF4ADE80)
+val LufashWarningDark = Color(0xFFFBBF24)
+
+// Syntax Highlighting (Dark)
+val SyntaxKeywordDark = Color(0xFF93C5FD)
+val SyntaxStringDark = Color(0xFF86EFAC)
+val SyntaxCommentDark = Color(0xFF71717A)
+val SyntaxNumberDark = Color(0xFFFCD34D)
+val SyntaxTypeDark = Color(0xFFC4B5FD)
+val SyntaxFunctionDark = Color(0xFF67E8F9)
+
+// Chat Lufash — Minimalist Light Palette
+val LufashWhite = Color(0xFFFFFFFF)
+val LufashDrawerLight = Color(0xFFF7F7F8)
+val LufashSurfaceLight = Color(0xFFF2F2F4)
+val LufashComposerLight = Color(0xFFF4F4F5)
+val LufashUserBubbleLight = Color(0xFFECECEF)
+val LufashCodeBgLight = Color(0xFF18181B)
+val LufashBorderLight = Color(0xFFE4E4E7)
+val LufashTextPrimaryLight = Color(0xFF0D0D0D)
+val LufashTextSecondaryLight = Color(0xFF52525B)
+val LufashAccentLight = Color(0xFF0D0D0D)
+val LufashOnAccentLight = Color(0xFFFFFFFF)
+val LufashErrorLight = Color(0xFFDC2626)

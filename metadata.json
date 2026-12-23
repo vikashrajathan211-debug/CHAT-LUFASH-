@@ -1,0 +1,6 @@
+{
+  "name": "Chat Lufash",
+  "description": "AI chat assistant with local guest sessions, voice interaction, multimodal attachments, and optional Google account sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

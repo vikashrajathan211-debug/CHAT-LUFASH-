@@ -32,7 +32,7 @@ jobs:
 
     - name: Validate Android project structure
         shell: bash
-        run: |
+     run: |
           set -euo pipefail
           required_files=(
             "settings.gradle.kts"

@@ -252,11 +252,14 @@ fun GfChatScreen(
         }
     }
 
+    val cameraPermissionNeededMsg = stringResource(R.string.camera_permission_needed)
+    val voicePermissionNeededMsg = stringResource(R.string.voice_permission_needed)
+
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) launchCameraCapture()
-        else scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.camera_permission_needed)) }
+        else scope.launch { snackbarHostState.showSnackbar(cameraPermissionNeededMsg) }
     }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
@@ -268,7 +271,7 @@ fun GfChatScreen(
                 "mode" -> onOpenVoiceMode()
             }
         } else {
-            scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.voice_permission_needed)) }
+            scope.launch { snackbarHostState.showSnackbar(voicePermissionNeededMsg) }
         }
         pendingVoiceAction = null
     }

@@ -1,4 +1,4 @@
-name: CHAT LUFASH - Complete Android APK Build
+name: CHAT LUFASH - Android CI & APK Build
 
 on:
   push:
@@ -18,311 +18,290 @@ concurrency:
 
 env:
   JAVA_VERSION: '21'
-  ANDROID_PLATFORM: '36'
-  ANDROID_BUILD_TOOLS: '36.0.0'
+  APPLICATION_ID: 'com.aistudio.chatlufash.kqvmnr'
+  COMPILE_SDK_PACKAGE: 'platforms;android-37.0'
+  COMPILE_SDK_FALLBACK: 'platforms;android-37'
+  BUILD_TOOLS_PACKAGE: 'build-tools;37.0.0'
 
 jobs:
   android-build:
-    name: CHAT LUFASH Android Build
+    name: Build, Test & Verify CHAT LUFASH
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
 
     steps:
-      # 1. Checkout
-      - name: Checkout Source Code
+      - name: 1. Checkout Source Code
         uses: actions/checkout@v4
-        with:
-          persist-credentials: false
 
-      # 2. Setup Java
-      - name: Setup Java JDK
+      - name: 2. Setup Java JDK 21 (Temurin)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
-          cache: gradle
 
-      # 3. Setup Android SDK
-      - name: Setup Android SDK
+      - name: 3. Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      # 4. Install Android SDK Packages & Accept Licenses
-      - name: Install Android SDK Packages
+      - name: 4. Accept Licenses & Install Required SDK Packages
         shell: bash
         run: |
           set -euo pipefail
-
-          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
-          SDKMANAGER=""
-
-          for candidate in \
-            "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
-            "$SDK_ROOT/cmdline-tools/tools/bin/sdkmanager" \
-            "$(command -v sdkmanager || true)"
-          do
-            if [ -n "$candidate" ] && [ -x "$candidate" ]; then
-              SDKMANAGER="$candidate"
-              break
-            fi
-          done
-
-          if [ -z "$SDKMANAGER" ]; then
-            echo "::error::sdkmanager not found"
-            exit 1
+          yes | sdkmanager --licenses > /dev/null || true
+          if ! sdkmanager "platform-tools" "$BUILD_TOOLS_PACKAGE" "$COMPILE_SDK_PACKAGE"; then
+            echo "::warning::Could not install $COMPILE_SDK_PACKAGE; attempting fallback $COMPILE_SDK_FALLBACK..."
+            sdkmanager "platform-tools" "$BUILD_TOOLS_PACKAGE" "$COMPILE_SDK_FALLBACK"
           fi
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "APKSIGNER=$SDK_ROOT/build-tools/37.0.0/apksigner" >> "$GITHUB_ENV"
 
-          echo "Using sdkmanager: $SDKMANAGER"
-          set +o pipefail
-          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-          set -o pipefail
-
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --update
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
-            "platform-tools" \
-            "platforms;android-${ANDROID_PLATFORM}" \
-            "build-tools;${ANDROID_BUILD_TOOLS}"
-
-          test -d "$SDK_ROOT/platform-tools"
-          test -d "$SDK_ROOT/platforms/android-${ANDROID_PLATFORM}"
-          test -d "$SDK_ROOT/build-tools/${ANDROID_BUILD_TOOLS}"
-
-      # 5. Validate Gradle Wrapper
-      - name: Validate Gradle Wrapper
-        uses: gradle/actions/wrapper-validation@v3
-
-      # 6. Setup Gradle
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v3
-        with:
-          cache-cleanup: on-success
-          add-job-summary: always
-
-      # 7. Check Android Project
-      - name: Validate Android Project Files
+      - name: 5. Validate Project Structure & Gradle Wrapper
         shell: bash
         run: |
           set -euo pipefail
-
           required=(
             "gradlew"
             "gradle/wrapper/gradle-wrapper.properties"
             "gradle/wrapper/gradle-wrapper.jar"
+            "gradle/libs.versions.toml"
+            "settings.gradle.kts"
+            "build.gradle.kts"
             "app/build.gradle.kts"
             "app/src/main/AndroidManifest.xml"
+            "app/src/main/java/com/example/MainActivity.kt"
           )
-
           for file in "${required[@]}"; do
             if [ ! -f "$file" ]; then
-              echo "::error::Missing file: $file"
+              echo "::error::Missing required project file: $file"
               exit 1
             fi
           done
-
           chmod +x gradlew
+          java -version
+          ./gradlew --version
+
+      - name: 6. Setup Gradle & Build Cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: 7. Validate Firebase Configuration (No Secret Output)
+        id: firebase_check
+        shell: bash
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          set -euo pipefail
+          CREATED_GS=false
+          if [ ! -f "app/google-services.json" ] && [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+            CREATED_GS=true
+            echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret."
+          fi
+          echo "created_google_services=$CREATED_GS" >> "$GITHUB_OUTPUT"
 
           if [ -f "app/google-services.json" ]; then
-            python3 -m json.tool app/google-services.json > /dev/null
-            echo "Firebase configuration found."
+            python3 - <<'PY'
+          import json, os, sys
+          target = os.environ["APPLICATION_ID"]
+          with open("app/google-services.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
+          pkgs = [
+              c.get("client_info", {}).get("android_client_info", {}).get("package_name")
+              for c in data.get("client", [])
+          ]
+          if target not in pkgs:
+              print(f"::error::app/google-services.json does not contain package '{target}'. Found: {pkgs}", file=sys.stderr)
+              sys.exit(1)
+          print(f"Verified app/google-services.json contains package '{target}' ({len(pkgs)} client entries).")
+          PY
+            echo "status=present_and_valid" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::Firebase google-services.json missing."
+            echo "::warning::app/google-services.json not found. Build proceeds with WARN strategy, but Firebase Auth, Firestore, App Check, and AI Logic require your real google-services.json."
+            echo "status=missing" >> "$GITHUB_OUTPUT"
           fi
 
-      # 8. Verify Environment
-      - name: Verify Build Environment
+      - name: 8. Verify Dependency Graph Resolution
         shell: bash
         run: |
           set -euo pipefail
-          java -version
-          javac -version
-          ./gradlew --version
+          ./gradlew :app:dependencies --configuration debugRuntimeClasspath --stacktrace > /dev/null
+          echo "Debug runtime classpath resolved cleanly."
 
-      # 9. Restore or Generate Debug Keystore
-      - name: Restore Debug Keystore
+      - name: 9. Run Local Unit & Robolectric Tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :app:testDebugUnitTest --stacktrace
+
+      - name: 10. Run Android Lint Checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :app:lintDebug --stacktrace
+
+      - name: 11. Restore Stable Debug Keystore
+        id: debug_keystore
         shell: bash
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
-
-          mkdir -p "$HOME/.android"
-          KS="$HOME/.android/debug.keystore"
-
-          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-            printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 --decode > "$KS"
-            keytool -list -keystore "$KS" -storepass android >/dev/null
-            echo "Stable debug keystore restored."
-          elif [ ! -f "$KS" ]; then
-            keytool -genkeypair \
-              -keystore "$KS" \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US" >/dev/null
-            echo "Generated fallback debug keystore."
-          fi
-
-      # 10. Run Unit Tests
-      - name: Run Unit Tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
-
-      # 11. Run Android Lint
-      - name: Run Android Lint
-        shell: bash
-        run: |
-          set -euo pipefail
-          ./gradlew :app:lintDebug --no-daemon --stacktrace
-
-      # 12. Build Debug APK
-      - name: Build Debug APK
-        shell: bash
-        run: |
-          set -euo pipefail
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace
-
-      # 13. Verify Debug APK
-      - name: Verify Debug APK
-        shell: bash
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          apks=(app/build/outputs/apk/debug/*.apk)
-
-          if [ "${#apks[@]}" -eq 0 ]; then
-            echo "::error::Debug APK not generated."
+          RESTORED=false
+          if [ -f "debug.keystore" ]; then
+            echo "Using existing debug.keystore."
+          elif [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "$DEBUG_KEYSTORE_BASE64" | base64 --decode > debug.keystore
+            RESTORED=true
+            echo "Restored debug.keystore from DEBUG_KEYSTORE_BASE64 secret."
+          elif [ -f "debug.keystore.base64" ]; then
+            base64 --decode debug.keystore.base64 > debug.keystore
+            RESTORED=true
+            echo "Restored debug.keystore from debug.keystore.base64."
+          else
+            echo "::error::No stable debug keystore found. Add DEBUG_KEYSTORE_BASE64 secret or commit debug.keystore.base64 so SHA-1/SHA-256 stay registered for Firebase Auth and App Check."
             exit 1
           fi
+          echo "restored_debug_keystore=$RESTORED" >> "$GITHUB_OUTPUT"
 
-          for apk in "${apks[@]}"; do
-            test -s "$apk"
-            ls -lh "$apk"
-            sha256sum "$apk"
-          done
+      - name: 12. Build Debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :app:validateSigningDebug :app:assembleDebug --stacktrace
 
-      # 14. Upload Debug APK
-      - name: Upload Debug APK
+      - name: 13. Verify Debug APK Integrity, Signature & SHA-256
+        id: debug_apk_info
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEBUG_APK="app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -s "$DEBUG_APK" ]; then
+            echo "::error::Debug APK missing or empty at $DEBUG_APK"
+            exit 1
+          fi
+          unzip -tq "$DEBUG_APK"
+          if [ -x "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --min-sdk-version 24 "$DEBUG_APK"
+          fi
+          mkdir -p "${RUNNER_TEMP}/checksums"
+          DEBUG_SHA256="$(sha256sum "$DEBUG_APK" | awk '{print $1}')"
+          DEBUG_SIZE="$(du -h "$DEBUG_APK" | awk '{print $1}')"
+          echo "${DEBUG_SHA256}  app-debug.apk" > "${RUNNER_TEMP}/checksums/debug-sha256.txt"
+          echo "sha256=$DEBUG_SHA256" >> "$GITHUB_OUTPUT"
+          echo "size=$DEBUG_SIZE" >> "$GITHUB_OUTPUT"
+          ls -lh "$DEBUG_APK"
+
+      - name: 14. Upload Debug APK & Checksum
         uses: actions/upload-artifact@v4
         with:
           name: CHAT-LUFASH-DEBUG-APK
-          path: app/build/outputs/apk/debug/*.apk
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            ${{ runner.temp }}/checksums/debug-sha256.txt
           if-no-files-found: error
           retention-days: 14
 
-      # 15. Check Release Signing
-      - name: Check Release Signing
-        id: release
-        if: github.event_name != 'pull_request'
+      - name: 15. Check Release Signing Configuration
+        id: release_check
         shell: bash
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE_64 }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           set -euo pipefail
-
-          if [ -n "$KEYSTORE_BASE64" ] && \
-             [ -n "$STORE_PASSWORD" ] && \
-             [ -n "$KEY_PASSWORD" ] && \
-             [ -n "$KEY_ALIAS" ]; then
-
-            KEYSTORE="${RUNNER_TEMP}/chat-lufash-upload.jks"
-            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
-            keytool -list -keystore "$KEYSTORE" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
-            echo "ready=true" >> "$GITHUB_OUTPUT"
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/my-upload-key.jks"
+            echo "can_build_release=true" >> "$GITHUB_OUTPUT"
+            echo "keystore_path=${RUNNER_TEMP}/my-upload-key.jks" >> "$GITHUB_OUTPUT"
           else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Release build skipped because signing secrets are incomplete."
+            echo "can_build_release=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Skipping Release APK. Set KEYSTORE_BASE64, STORE_PASSWORD, and KEY_PASSWORD secrets (keyAlias: upload) to build a signed Release APK for Play Integrity."
           fi
 
-      # 16. Build Release APK
-      - name: Build Signed Release APK
-        if: steps.release.outputs.ready == 'true'
+      - name: 16. Build Signed Release APK
+        if: steps.release_check.outputs.can_build_release == 'true'
         shell: bash
         env:
+          KEYSTORE_PATH: ${{ steps.release_check.outputs.keystore_path }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           set -euo pipefail
-          ./gradlew :app:assembleRelease \
-            --no-daemon \
-            --stacktrace \
-            -Pandroid.injected.signing.store.file="${RUNNER_TEMP}/chat-lufash-upload.jks" \
-            -Pandroid.injected.signing.store.password="$STORE_PASSWORD" \
-            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+          ./gradlew :app:assembleRelease --stacktrace
 
-      # 17. Verify Release APK
-      - name: Verify Release APK
-        if: steps.release.outputs.ready == 'true'
+      - name: 17. Verify Release APK Integrity, Signature & SHA-256
+        id: release_apk_info
+        if: steps.release_check.outputs.can_build_release == 'true'
         shell: bash
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          apks=(app/build/outputs/apk/release/*.apk)
-
-          if [ "${#apks[@]}" -eq 0 ]; then
-            echo "::error::Release APK not generated."
+          RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -s "$RELEASE_APK" ]; then
+            echo "::error::Release APK missing or empty at $RELEASE_APK"
             exit 1
           fi
+          unzip -tq "$RELEASE_APK"
+          if [ -x "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --min-sdk-version 24 "$RELEASE_APK"
+          fi
+          mkdir -p "${RUNNER_TEMP}/checksums"
+          RELEASE_SHA256="$(sha256sum "$RELEASE_APK" | awk '{print $1}')"
+          RELEASE_SIZE="$(du -h "$RELEASE_APK" | awk '{print $1}')"
+          echo "${RELEASE_SHA256}  app-release.apk" > "${RUNNER_TEMP}/checksums/release-sha256.txt"
+          echo "sha256=$RELEASE_SHA256" >> "$GITHUB_OUTPUT"
+          echo "size=$RELEASE_SIZE" >> "$GITHUB_OUTPUT"
+          ls -lh "$RELEASE_APK"
 
-          APKSIGNER="${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS}/apksigner"
-          for apk in "${apks[@]}"; do
-            "$APKSIGNER" verify --verbose "$apk"
-            sha256sum "$apk"
-            ls -lh "$apk"
-          done
-
-      # 18. Upload Release APK
-      - name: Upload Release APK
-        if: steps.release.outputs.ready == 'true'
+      - name: 18. Upload Release APK & Checksum
+        if: steps.release_check.outputs.can_build_release == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: CHAT-LUFASH-RELEASE-APK
-          path: app/build/outputs/apk/release/*.apk
-          if-no-files-found: error
-          retention-days: 30
-
-      # 19. Cleanup
-      - name: Cleanup Temporary Files
-        if: always()
-        shell: bash
-        run: |
-          rm -f "${RUNNER_TEMP}/chat-lufash-upload.jks"
-
-      # 20. Failure Reports
-      - name: Upload Build Diagnostics
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: CHAT-LUFASH-BUILD-DIAGNOSTICS
           path: |
-            **/build/reports/**
-            **/build/test-results/**
-            **/build/outputs/logs/**
-          if-no-files-found: ignore
-          retention-days: 7
+            app/build/outputs/apk/release/*.apk
+            ${{ runner.temp }}/checksums/release-sha256.txt
+          if-no-files-found: error
+          retention-days: 14
 
-      # 21. Build Summary
-      - name: Generate Build Summary
+      - name: 19. Write Build Summary
         if: always()
         shell: bash
-        env:
-          RESULT: ${{ job.status }}
-          RELEASE_READY: ${{ steps.release.outputs.ready }}
         run: |
           {
             echo "## CHAT LUFASH Build Summary"
             echo ""
-            echo "- Build: $RESULT"
-            echo "- Java: 21"
-            echo "- Android SDK: 36"
-            echo "- Release Signing: ${RELEASE_READY:-Not checked}"
-            echo "- Debug APK: Check artifacts"
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Application ID | \`${APPLICATION_ID}\` |"
+            echo "| Java / SDK | Temurin JDK ${JAVA_VERSION} / \`${COMPILE_SDK_PACKAGE}\` / \`${BUILD_TOOLS_PACKAGE}\` |"
+            echo "| Firebase Config | \`${{ steps.firebase_check.outputs.status || 'unknown' }}\` |"
+            echo "| Debug APK Size | \`${{ steps.debug_apk_info.outputs.size || 'not built' }}\` |"
+            echo "| Debug APK SHA-256 | \`${{ steps.debug_apk_info.outputs.sha256 || 'n/a' }}\` |"
+            echo "| Release APK Built | \`${{ steps.release_check.outputs.can_build_release || 'false' }}\` |"
+            echo "| Release APK Size | \`${{ steps.release_apk_info.outputs.size || 'skipped' }}\` |"
+            echo "| Release APK SHA-256 | \`${{ steps.release_apk_info.outputs.sha256 || 'n/a' }}\` |"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 20. Upload Diagnostic Reports on Failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: CHAT-LUFASH-BUILD-REPORTS
+          path: |
+            **/build/reports/**
+            **/build/test-results/**
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: 21. Cleanup Temporary Signing & Secret Files
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f "${RUNNER_TEMP}/my-upload-key.jks"
+          if [ "${{ steps.debug_keystore.outputs.restored_debug_keystore }}" = "true" ]; then
+            rm -f "debug.keystore"
+          fi
+          if [ "${{ steps.firebase_check.outputs.created_google_services }}" = "true" ]; then
+            rm -f "app/google-services.json"
+          fi

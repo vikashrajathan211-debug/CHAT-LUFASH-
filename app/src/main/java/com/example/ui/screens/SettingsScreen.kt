@@ -84,6 +84,7 @@ import com.example.ui.theme.LocalLufashColors
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Memory
+import java.util.Locale
 
 private val SUPPORTED_LANGUAGES = listOf(
     "English",
@@ -306,7 +307,7 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.bodyLarge
                             )
                             Text(
-                                text = String.format("%.1fx", localRate),
+                                text = String.format(Locale.US, "%.1fx", localRate),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

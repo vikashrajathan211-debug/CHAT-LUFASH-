@@ -284,6 +284,9 @@ fun ChatHomeScreen(
         }
     }
 
+    val cameraPermissionNeededMsg = stringResource(R.string.camera_permission_needed)
+    val voicePermissionNeededMsg = stringResource(R.string.voice_permission_needed)
+
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -291,7 +294,7 @@ fun ChatHomeScreen(
             launchCameraCapture()
         } else {
             scope.launch {
-                snackbarHostState.showSnackbar(stringresource(R.string.camera_permission_needed))
+                snackbarHostState.showSnackbar(cameraPermissionNeededMsg)
             }
         }
     }
@@ -306,7 +309,7 @@ fun ChatHomeScreen(
             }
         } else {
             scope.launch {
-                snackbarHostState.showSnackbar(context.getString(R.string.voice_permission_needed))
+                snackbarHostState.showSnackbar(voicePermissionNeededMsg)
             }
         }
         pendingVoiceAction = null

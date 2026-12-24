@@ -320,12 +320,12 @@ class VoiceController(private val appContext: Context) {
         var localTrack: AudioTrack? = null
         playbackJob = scope.launch {
             try {
-                localTrack = geminiVoiceEngine.createAudioTrack(lastReplaySampleRate).also { t ->
-                    activeTrack = t
-                    t.play()
-                }
+                val track = geminiVoiceEngine.createAudioTrack(lastReplaySampleRate)
+                localTrack = track
+                activeTrack = track
+                track.play()
                 geminiVoiceEngine.writeChunkWithPauseSupport(
-                    track = localTrack!!,
+                    track = track,
                     bytes = bytes,
                     isPausedCheck = { pausedFlag },
                     isCancelledCheck = { activeSessionToken != sessionToken },

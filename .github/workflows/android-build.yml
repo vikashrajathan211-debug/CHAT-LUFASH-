@@ -1,4 +1,5 @@
-name: CHAT LUFASH Android APK Build
+
+name: CHAT LUFASH - Android APK Build
 
 on:
   push:
@@ -13,93 +14,129 @@ permissions:
   contents: read
 
 concurrency:
-  group: chat-lufash-android-${{ github.ref }}
+  group: chat-lufash-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build:
-    name: Build CHAT LUFASH APK
+  android-build:
+    name: Build CHAT LUFASH
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
+
+    env:
+      JAVA_VERSION: '17'
 
     steps:
-      # 1. Checkout source code
-      - name: Checkout Repository
+      # 1. Checkout repository
+      - name: Checkout Source Code
         uses: actions/checkout@v7
 
-      # 2. Setup Java
-      - name: Setup JDK 17
+      # 2. Install Java
+      - name: Setup Java JDK
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: ${{ env.JAVA_VERSION }}
           cache: gradle
 
-      # 3. Setup Android SDK and accept licenses
+      # 3. Install Android SDK and accept licenses
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
         with:
           accept-android-sdk-licenses: true
           packages: platform-tools
 
-      # 4. Verify Android SDK
-      - name: Verify Android SDK
+      # 4. Check project files
+      - name: Check Android Project
+        shell: bash
+        run: |
+          echo "Checking Android project..."
+
+          if [ ! -f "gradlew" ]; then
+            echo "ERROR: gradlew not found in repository root."
+            find . -maxdepth 3 -name gradlew -type f
+            exit 1
+          fi
+
+          if [ ! -f "gradle/wrapper/gradle-wrapper.properties" ]; then
+            echo "ERROR: Gradle wrapper properties missing."
+            exit 1
+          fi
+
+          chmod +x gradlew
+
+          echo "Project files verified."
+
+      # 5. Verify Java and Android SDK
+      - name: Verify Build Environment
         run: |
           java -version
+          echo "JAVA_HOME=$JAVA_HOME"
+          echo "ANDROID_HOME=$ANDROID_HOME"
           sdkmanager --version
           adb version
 
-      # 5. Verify Gradle wrapper
-      - name: Verify Gradle Wrapper
+      # 6. Check Firebase configuration
+      - name: Check Firebase Configuration
+        shell: bash
         run: |
-          if [ ! -f "./gradlew" ]; then
-            echo "ERROR: Gradle wrapper not found!"
-            echo "Check the Android project root directory."
-            exit 1
+          if [ -f "app/google-services.json" ]; then
+            echo "Firebase configuration found."
+          else
+            echo "WARNING: app/google-services.json not found."
+            echo "If Firebase Google Services plugin is enabled,"
+            echo "add your real Firebase configuration before building."
           fi
-          chmod +x ./gradlew
+
+      # 7. Validate Gradle wrapper
+      - name: Validate Gradle
+        run: |
           ./gradlew --version
 
-      # 5.5. Generate Debug Keystore (if missing)
-      - name: Generate Debug Keystore
-        run:
-      - name: Generate Debug Keystore
+      # 8. Build Debug APK
+      - name: Build Debug APK
         run: |
-         
-          mkdir -p "$HOME/.android"
-          if [ ! -f "$HOME/.android/debug.keystore" ]; then
-            keytool -genkeypair \
-              -alias androiddebugkey \
-              -keypass android \
-              -keystore "$HOME/.android/debug.keystore" \
-              -storepass android \
-              -dname "CN=Android Debug,O=Android,C=US" \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000
-          fi
+          ./gradlew \
+            --no-daemon \
+            --stacktrace \
+            --warning-mode all \
+            assembleDebug
 
-      # 6. Build Debug APK
-      - name: Build CHAT LUFASH Debug APK
+      # 9. Verify generated APK
+      - name: Verify APK
+        shell: bash
         run: |
-          ./gradlew --no-daemon --stacktrace assembleDebug
+          mkdir -p artifacts
 
-      # 7. Verify APK output
-      - name: Verify APK Files
-        run: |
-          find . -type f -path "*/build/outputs/apk/debug/*.apk"
+          find . -type f \
+            -path "*/build/outputs/apk/debug/*.apk" \
+            -exec cp {} artifacts/ \;
 
-          if ! find . -type f -path "*/build/outputs/apk/debug/*.apk" | grep -q .; then
-            echo "ERROR: APK file was not generated!"
+          if [ -z "$(find artifacts -name '*.apk' -print -quit)" ]; then
+            echo "ERROR: No APK generated."
             exit 1
           fi
 
-      # 8. Upload APK
-      - name: Upload CHAT LUFASH APK
-        uses: actions/upload-artifact@v7
+          echo "APK generated successfully:"
+          ls -lh artifacts/
+
+      # 10. Upload APK
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
         with:
-          name: CHAT-LUFASH-Android-APK
-          path: |
-            **/build/outputs/apk/debug/*.apk
+          name: CHAT-LUFASH-DEBUG-APK
+          path: artifacts/*.apk
           if-no-files-found: error
           retention-days: 14
+
+      # 11. Upload diagnostic reports if build fails
+      - name: Upload Build Diagnostic Reports
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: CHAT-LUFASH-BUILD-REPORTS
+          path: |
+            **/build/reports/**
+            **/build/test-results/**
+          if-no-files-found: ignore
+          retention-days: 7

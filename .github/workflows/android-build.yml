@@ -38,7 +38,7 @@ jobs:
           java-version: ${{ env.JAVA_VERSION }}
           cache: gradle
 
-      # 3. Install Android SDK and accept licenses
+      # 3. Install Android SDK
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
         with:
@@ -63,10 +63,49 @@ jobs:
           fi
 
           chmod +x gradlew
-
           echo "Project files verified."
 
-      # 5. Verify Java and Android SDK
+      # 5. Generate temporary Debug Keystore
+      - name: Generate Debug Keystore
+        shell: bash
+        run: |
+          set -e
+
+          KEYSTORE_PATH="$GITHUB_WORKSPACE/debug.keystore"
+
+          echo "Generating temporary Android debug keystore..."
+
+          keytool -genkeypair \
+            -noprompt \
+            -keystore "$KEYSTORE_PATH" \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+          if [ ! -f "$KEYSTORE_PATH" ]; then
+            echo "ERROR: Debug keystore generation failed."
+            exit 1
+          fi
+
+          echo "Debug keystore generated successfully."
+          ls -lh "$KEYSTORE_PATH"
+
+      # 6. Verify Debug Keystore
+      - name: Verify Debug Keystore
+        shell: bash
+        run: |
+          keytool -list \
+            -keystore "$GITHUB_WORKSPACE/debug.keystore" \
+            -storepass android \
+            -alias androiddebugkey
+
+          echo "Debug keystore verification completed."
+
+      # 7. Verify Java and Android SDK
       - name: Verify Build Environment
         run: |
           java -version
@@ -75,7 +114,7 @@ jobs:
           sdkmanager --version
           adb version
 
-      # 6. Check Firebase configuration
+      # 8. Check Firebase configuration
       - name: Check Firebase Configuration
         shell: bash
         run: |
@@ -87,12 +126,12 @@ jobs:
             echo "add your real Firebase configuration before building."
           fi
 
-      # 7. Validate Gradle wrapper
+      # 9. Validate Gradle wrapper
       - name: Validate Gradle
         run: |
           ./gradlew --version
 
-      # 8. Build Debug APK
+      # 10. Build Debug APK
       - name: Build Debug APK
         run: |
           ./gradlew \
@@ -101,7 +140,7 @@ jobs:
             --warning-mode all \
             assembleDebug
 
-      # 9. Verify generated APK
+      # 11. Verify generated APK
       - name: Verify APK
         shell: bash
         run: |
@@ -119,7 +158,7 @@ jobs:
           echo "APK generated successfully:"
           ls -lh artifacts/
 
-      # 10. Upload APK
+      # 12. Upload APK
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
@@ -128,7 +167,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # 11. Upload diagnostic reports if build fails
+      # 13. Upload diagnostic reports if build fails
       - name: Upload Build Diagnostic Reports
         if: ${{ failure() }}
         uses: actions/upload-artifact@v4

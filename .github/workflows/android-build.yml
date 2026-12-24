@@ -65,14 +65,15 @@ jobs:
         run:
       - name: Generate Debug Keystore
         run: |
+         
           mkdir -p "$HOME/.android"
-          if [ ! -f "$HOME/.android/debug.keystore' ]; then
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
             keytool -genkeypair \
               -alias androiddebugkey \
               -keypass android \
-              -keystore "$HOME/.android/debug.keystore' \
+              -keystore "$HOME/.android/debug.keystore" \
               -storepass android \
-              -dname "CN=Android Debug,O=Android,C=US' \
+              -dname "CN=Android Debug,O=Android,C=US" \
               -keyalg RSA \
               -keysize 2048 \
               -validity 10000

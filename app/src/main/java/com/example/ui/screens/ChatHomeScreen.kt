@@ -291,7 +291,7 @@ fun ChatHomeScreen(
             launchCameraCapture()
         } else {
             scope.launch {
-                snackbarHostState.showSnackbar(context.getString(R.string.camera_permission_needed))
+                snackbarHostState.showSnackbar(stringresource(R.string.camera_permission_needed))
             }
         }
     }

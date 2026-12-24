@@ -30,12 +30,15 @@ import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MicOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,10 +51,58 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.theme.LocalLufashColors
 import com.example.voice.VoiceUiState
+
+/**
+ * Subtle animated sound-wave bars displayed while the expressive Indian female voice is active.
+ */
+@Composable
+fun VoiceSoundWaveIndicator(
+    isActive: Boolean,
+    color: Color,
+    modifier: Modifier = Modifier,
+    barCount: Int = 5,
+    maxHeight: Dp = 18.dp,
+    barWidth: Dp = 3.dp
+) {
+    val transition = rememberInfiniteTransition(label = "voice_wave")
+    val heights = List(barCount) { index ->
+        val animated by transition.animateFloat(
+            initialValue = 0.25f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(
+                    durationMillis = 420 + (index % 3) * 140,
+                    delayMillis = index * 70,
+                    easing = FastOutSlowInEasing
+                ),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "wave_bar_$index"
+        )
+        if (isActive) animated else 0.25f
+    }
+
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        heights.forEach { fraction ->
+            Box(
+                modifier = Modifier
+                    .width(barWidth)
+                    .height(maxHeight * fraction)
+                    .clip(RoundedCornerShape(50))
+                    .background(color)
+            )
+        }
+    }
+}
 
 @Composable
 fun VoiceModeOverlay(
@@ -64,7 +115,8 @@ fun VoiceModeOverlay(
     onStopPlayback: () -> Unit,
     onDismiss: () -> Unit,
     onPausePlayback: () -> Unit = {},
-    onResumePlayback: () -> Unit = {}
+    onResumePlayback: () -> Unit = {},
+    onReplayPlayback: () -> Unit = {}
 ) {
     val lufashColors = LocalLufashColors.current
     val infiniteTransition = rememberInfiniteTransition(label = "voice_orb")
@@ -82,6 +134,7 @@ fun VoiceModeOverlay(
         !hasMicPermission -> stringResource(R.string.voice_permission_needed)
         !voiceState.isRecognitionAvailable -> stringResource(R.string.voice_unavailable)
         voiceState.isListening -> stringResource(R.string.voice_listening)
+        voiceState.isSynthesizing -> "Preparing expressive female voice…"
         voiceState.isPaused -> "Playback paused"
         voiceState.isSpeaking -> stringResource(R.string.voice_speaking)
         isAiThinking -> stringResource(R.string.voice_thinking)
@@ -113,14 +166,21 @@ fun VoiceModeOverlay(
                     color = Color(0xFFECECEC)
                 )
             }
-            Text(
-                text = stringResource(R.string.brand_uppercase),
-                style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFF71717A)
-            )
+            Surface(
+                color = Color(0xFF18181B),
+                shape = RoundedCornerShape(16.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, lufashColors.border)
+            ) {
+                Text(
+                    text = "${voiceState.activeLanguageCode} · ${voiceState.activeEmotion.displayLabel}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFFD4D4D8),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
         }
 
-        // Center pulsing orb + live transcript
+        // Center pulsing orb + waveform + live transcript
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -129,7 +189,7 @@ fun VoiceModeOverlay(
         ) {
             val activeScale = when {
                 voiceState.isListening -> 0.95f + voiceState.amplitude * 0.35f
-                voiceState.isSpeaking || isAiThinking -> pulse
+                voiceState.isSpeaking || voiceState.isSynthesizing || isAiThinking -> pulse
                 else -> 0.94f
             }
 
@@ -142,7 +202,9 @@ fun VoiceModeOverlay(
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = if (voiceState.isListening || voiceState.isSpeaking) 0.24f else 0.10f),
+                                Color.White.copy(
+                                    alpha = if (voiceState.isListening || voiceState.isSpeaking || voiceState.isSynthesizing) 0.26f else 0.10f
+                                ),
                                 Color.Transparent
                             )
                         ),
@@ -159,9 +221,24 @@ fun VoiceModeOverlay(
                         radius = baseRadius * 0.85f
                     )
                 }
+                if (voiceState.isSynthesizing) {
+                    CircularProgressIndicator(
+                        color = Color(0xFF0D0D0D),
+                        strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(32.dp)
+                    )
+                } else if (voiceState.isSpeaking) {
+                    VoiceSoundWaveIndicator(
+                        isActive = true,
+                        color = Color(0xFF0D0D0D),
+                        barCount = 5,
+                        maxHeight = 32.dp,
+                        barWidth = 4.dp
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
             Text(
                 text = statusText,
@@ -170,12 +247,21 @@ fun VoiceModeOverlay(
                 textAlign = TextAlign.Center
             )
 
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(
+                text = voiceState.engineLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFF71717A),
+                textAlign = TextAlign.Center
+            )
+
             Spacer(modifier = Modifier.height(14.dp))
 
             val transcript = when {
                 voiceState.partialTranscript.isNotBlank() -> voiceState.partialTranscript
                 voiceState.error != null -> voiceState.error
-                voiceState.isSpeaking && latestAssistantReply.isNotBlank() -> latestAssistantReply
+                (voiceState.isSpeaking || voiceState.isSynthesizing) && latestAssistantReply.isNotBlank() -> latestAssistantReply
                 else -> ""
             }
             if (transcript.isNotBlank()) {
@@ -221,7 +307,7 @@ fun VoiceModeOverlay(
                     if (!hasMicPermission) onRequestPermission() else onToggleListen()
                 },
                 modifier = Modifier
-                    .size(68.dp)
+                    .size(64.dp)
                     .clip(CircleShape)
                     .background(if (voiceState.isListening) Color.White else Color(0xFF27272A))
                     .border(1.dp, lufashColors.borderStrong, CircleShape)
@@ -231,34 +317,36 @@ fun VoiceModeOverlay(
                     imageVector = if (voiceState.isListening) Icons.Outlined.Mic else Icons.Outlined.MicOff,
                     contentDescription = if (voiceState.isListening) "Stop listening" else "Start listening",
                     tint = if (voiceState.isListening) Color(0xFF0D0D0D) else Color.White,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(26.dp)
                 )
             }
 
-            // Play / Pause + Stop playback (shown when speaking or paused)
-            if (voiceState.isSpeaking || voiceState.isPaused) {
-                IconButton(
-                    onClick = {
-                        if (voiceState.isPaused) onResumePlayback() else onPausePlayback()
-                    },
-                    modifier = Modifier
-                        .size(64.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF27272A))
-                        .border(1.dp, lufashColors.borderStrong, CircleShape)
-                        .testTag("voice_pause_resume_button")
-                ) {
-                    Icon(
-                        imageVector = if (voiceState.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                        contentDescription = if (voiceState.isPaused) "Resume playback" else "Pause playback",
-                        tint = Color.White,
-                        modifier = Modifier.size(28.dp)
-                    )
+            // Pause/Resume + Stop when active
+            if (voiceState.isSpeaking || voiceState.isPaused || voiceState.isSynthesizing) {
+                if (!voiceState.isSynthesizing) {
+                    IconButton(
+                        onClick = {
+                            if (voiceState.isPaused) onResumePlayback() else onPausePlayback()
+                        },
+                        modifier = Modifier
+                            .size(60.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF27272A))
+                            .border(1.dp, lufashColors.borderStrong, CircleShape)
+                            .testTag("voice_pause_resume_button")
+                    ) {
+                        Icon(
+                            imageVector = if (voiceState.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                            contentDescription = if (voiceState.isPaused) "Resume playback" else "Pause playback",
+                            tint = Color.White,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
                 }
                 IconButton(
                     onClick = onStopPlayback,
                     modifier = Modifier
-                        .size(64.dp)
+                        .size(60.dp)
                         .clip(CircleShape)
                         .background(Color(0xFF3F3F46))
                         .testTag("voice_stop_playback_button")
@@ -267,7 +355,24 @@ fun VoiceModeOverlay(
                         imageVector = Icons.Rounded.Stop,
                         contentDescription = stringResource(R.string.voice_stop_playback),
                         tint = Color.White,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            } else if (voiceState.canReplay) {
+                IconButton(
+                    onClick = onReplayPlayback,
+                    modifier = Modifier
+                        .size(60.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF27272A))
+                        .border(1.dp, lufashColors.borderStrong, CircleShape)
+                        .testTag("voice_replay_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Replay,
+                        contentDescription = "Replay last response",
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp)
                     )
                 }
             }
@@ -276,7 +381,7 @@ fun VoiceModeOverlay(
             IconButton(
                 onClick = onDismiss,
                 modifier = Modifier
-                    .size(68.dp)
+                    .size(64.dp)
                     .clip(CircleShape)
                     .background(Color(0xFFEF4444).copy(alpha = 0.2f))
                     .border(1.dp, Color(0xFFEF4444).copy(alpha = 0.4f), CircleShape)
@@ -286,7 +391,7 @@ fun VoiceModeOverlay(
                     imageVector = Icons.Outlined.Close,
                     contentDescription = stringResource(R.string.cd_close),
                     tint = Color(0xFFFCA5A5),
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(26.dp)
                 )
             }
         }

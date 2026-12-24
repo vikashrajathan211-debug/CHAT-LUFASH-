@@ -584,41 +584,167 @@ class AiBrainEngineTest {
         badDocx.delete()
     }
 
-    // TEST 13: VoiceController locale mapping (Hinglish/Hindi/English) and pause/resume/stop state
+    // TEST 13: VoiceController locale mapping (Hinglish/Hindi/English) and async Gemini TTS state transitions
     @Test
     fun test13_voiceController_hinglishLocalesAndPauseResumeState() {
         val voice = VoiceController(context)
         try {
-            assertEquals(Locale("en", "IN"), voice.localeForLanguage("Hinglish"))
-            assertEquals(Locale("hi", "IN"), voice.localeForLanguage("Hindi"))
-            assertEquals(Locale.US, voice.localeForLanguage("English"))
+            assertEquals(Locale.forLanguageTag("en-IN"), voice.localeForLanguage("Hinglish"))
+            assertEquals(Locale.forLanguageTag("hi-IN"), voice.localeForLanguage("Hindi"))
+            assertEquals(Locale.forLanguageTag("en-IN"), voice.localeForLanguage("English"))
+            assertTrue(voice.state.value.engineLabel.contains("Kore"))
 
             voice.speak(
-                text = "Hello! How are you doing today? Everything is ready.",
+                text = "अरे वाह! That's really amazing. चलिए, अब इसे शुरू करते हैं।",
                 messageId = "msg_voice_1",
                 languageName = "Hinglish",
                 speechRate = 1.0f
             )
-            assertTrue(voice.state.value.isSpeaking)
-            assertFalse(voice.state.value.isPaused)
             assertEquals("msg_voice_1", voice.state.value.speakingMessageId)
-
-            voice.pauseSpeaking()
-            assertFalse(voice.state.value.isSpeaking)
-            assertTrue(voice.state.value.isPaused)
-            assertEquals("msg_voice_1", voice.state.value.speakingMessageId)
-
-            voice.resumeSpeaking()
-            assertTrue(voice.state.value.isSpeaking)
-            assertFalse(voice.state.value.isPaused)
-            assertEquals("msg_voice_1", voice.state.value.speakingMessageId)
+            assertEquals("hi-IN", voice.state.value.activeLanguageCode)
+            assertEquals(com.example.voice.VoiceEmotion.HAPPY_EXCITED, voice.state.value.activeEmotion)
 
             voice.stopSpeaking()
+            assertFalse(voice.state.value.isSynthesizing)
             assertFalse(voice.state.value.isSpeaking)
             assertFalse(voice.state.value.isPaused)
             assertNull(voice.state.value.speakingMessageId)
         } finally {
             voice.release()
         }
+    }
+
+    // TEST 14: App Check & auth diagnostic mapping surfaces real reason while redacting raw tokens
+    @Test
+    fun test14_appCheckAndAuthDiagnostics_redactTokensAndSurfaceReason() {
+        val fakeToken = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9_SUPER_SECRET_TOKEN_1234567890"
+        val tokenDiag = com.example.data.remote.AppCheckTokenDiagnostic(
+            providerName = "DebugAppCheckProviderFactory",
+            isInitialized = true,
+            tokenAcquired = false,
+            detail = "FirebaseException: Error returned from API. code: 403"
+        )
+        val mapped = FirebaseAIEngine.mapException(
+            RuntimeException("HTTP 403 App Check token rejected: $fakeToken"),
+            "gemini-4-hydrogen",
+            appCheckDiagnostic = tokenDiag
+        )
+        assertEquals(AiErrorType.APP_CHECK_OR_AUTH, mapped.type)
+        assertFalse(mapped.message.contains(fakeToken))
+        assertTrue(mapped.message.contains("[redacted]"))
+        assertTrue(mapped.message.contains("403"))
+
+        val apiDisabled = FirebaseAIEngine.mapException(
+            RuntimeException("SERVICE_DISABLED: API not enabled for project gen-lang-client-0798556636"),
+            "gemini-4-hydrogen"
+        )
+        assertEquals(AiErrorType.APP_CHECK_OR_AUTH, apiDisabled.type)
+        assertTrue(apiDisabled.message.contains("Enable the Firebase AI Logic API"))
+    }
+
+    // TEST 15: Hindi, Hinglish, and English test sentences + normalization + emotion + long chunking
+    @Test
+    fun test15_speechTextNormalizer_hindiHinglishEnglishAndEmotions() {
+        val hi = com.example.voice.SpeechTextNormalizer.prepareForSpeech(
+            "नमस्ते! आज आप कैसे हैं? मैं आपकी मदद करने के लिए यहाँ हूँ।",
+            "Hindi"
+        )
+        assertEquals(com.example.voice.DetectedSpeechLanguage.HINDI, hi.detectedLanguage)
+        assertEquals("hi-IN", hi.detectedLanguage.languageCode)
+
+        val hinglish = com.example.voice.SpeechTextNormalizer.prepareForSpeech(
+            "अरे वाह! That's really amazing. चलिए, अब इसे शुरू करते हैं।",
+            "Hinglish"
+        )
+        assertEquals(com.example.voice.DetectedSpeechLanguage.HINGLISH, hinglish.detectedLanguage)
+        assertEquals("hi-IN", hinglish.detectedLanguage.languageCode)
+        assertEquals(com.example.voice.VoiceEmotion.HAPPY_EXCITED, hinglish.emotion)
+
+        val en = com.example.voice.SpeechTextNormalizer.prepareForSpeech(
+            "Hello! I'm CHAT LUFASH. It's really nice talking to you.",
+            "English"
+        )
+        assertEquals(com.example.voice.DetectedSpeechLanguage.ENGLISH, en.detectedLanguage)
+        assertEquals("en-IN", en.detectedLanguage.languageCode)
+
+        val normalized = com.example.voice.SpeechTextNormalizer.normalizeText(
+            "Meeting on 24/12/2026 with Dr. Sharma about ₹500 (50% discount) vs. normal rate."
+        )
+        assertTrue(normalized.contains("24 December 2026"))
+        assertTrue(normalized.contains("Doctor Sharma"))
+        assertTrue(normalized.contains("rupees"))
+        assertTrue(normalized.contains("percent"))
+        assertTrue(normalized.contains("versus"))
+
+        assertEquals(
+            com.example.voice.VoiceEmotion.EMPATHETIC_SAD,
+            com.example.voice.SpeechTextNormalizer.detectEmotion("I'm so sorry you're feeling lonely and hurt today.")
+        )
+        assertEquals(
+            com.example.voice.VoiceEmotion.ROMANTIC_PLAYFUL,
+            com.example.voice.SpeechTextNormalizer.detectEmotion("Hey Jaan, that was such a cute and romantic message.")
+        )
+        assertEquals(
+            com.example.voice.VoiceEmotion.CALM_REASSURING,
+            com.example.voice.SpeechTextNormalizer.detectEmotion("Just breathe slowly and relax, sab theek ho jayega.")
+        )
+        assertEquals(
+            com.example.voice.VoiceEmotion.SERIOUS_PROFESSIONAL,
+            com.example.voice.SpeechTextNormalizer.detectEmotion("Warning: Review the database security policy carefully.")
+        )
+
+        val longText = (1..20).joinToString(" ") { "This is sentence number $it explaining a long topic clearly." }
+        val longChunks = com.example.voice.SpeechTextNormalizer.splitIntoNaturalChunks(longText, maxChars = 200)
+        assertTrue(longChunks.size > 3)
+        assertTrue(longChunks.all { it.length <= 200 })
+
+        val ttsPrompt = com.example.voice.SpeechTextNormalizer.buildTtsPrompt(
+            chunkText = hinglish.chunks.first(),
+            language = hinglish.detectedLanguage,
+            emotion = hinglish.emotion,
+            speechRate = 1.0f
+        )
+        assertTrue(ttsPrompt.contains("CHAT LUFASH permanent Indian female voice"))
+        assertTrue(ttsPrompt.contains("verbatim"))
+    }
+
+    // TEST 16: Normal Chat & GF Mode mature adult personality + safety boundaries
+    @Test
+    fun test16_adultRomanticConversationInstructions_andSafetyRules() {
+        val normalPrompt = normalEngine.buildSystemInstruction(AppSettings(language = "Hinglish"), null)
+        assertTrue(normalPrompt.contains("Mature & Romantic Conversation Support"))
+        assertTrue(normalPrompt.contains("sexual health"))
+        assertTrue(normalPrompt.contains("consenting adults (18+)"))
+        assertTrue(normalPrompt.contains("Never sexualize minors"))
+        assertTrue(normalPrompt.contains("Indian female"))
+
+        val gfProfile = GfProfile(name = "Aisha", userNickname = "Jaan", photoPath = "/tmp/aisha.jpg")
+        val gfAdult = gfEngine.buildSystemInstruction(gfProfile, null, adultConfirmed = true)
+        assertTrue(gfAdult.contains("18+ Confirmed"))
+        assertTrue(gfAdult.contains("sensual"))
+        assertTrue(gfAdult.contains("Never sexualize minors"))
+        assertTrue(gfAdult.contains("Indian female voice"))
+    }
+
+    // TEST 17: GeminiExpressiveVoiceEngine WAV header stripping & sample rate parsing
+    @Test
+    fun test17_geminiVoiceEngine_stripsWavHeaderAndParsesSampleRate() {
+        val engine = com.example.voice.GeminiExpressiveVoiceEngine(context)
+        val raw = ByteArray(48)
+        raw[0] = 'R'.code.toByte(); raw[1] = 'I'.code.toByte(); raw[2] = 'F'.code.toByte(); raw[3] = 'F'.code.toByte()
+        raw[8] = 'W'.code.toByte(); raw[9] = 'A'.code.toByte(); raw[10] = 'V'.code.toByte(); raw[11] = 'E'.code.toByte()
+        val rate = 24000
+        raw[24] = (rate and 0xFF).toByte()
+        raw[25] = ((rate shr 8) and 0xFF).toByte()
+        raw[26] = ((rate shr 16) and 0xFF).toByte()
+        raw[27] = ((rate shr 24) and 0xFF).toByte()
+
+        val wavDecoded = engine.normalizePcmAudio(raw, "audio/wav")
+        assertEquals(4, wavDecoded.pcmBytes.size)
+        assertEquals(24000, wavDecoded.sampleRate)
+
+        val l16Decoded = engine.normalizePcmAudio(byteArrayOf(1, 2, 3, 4), "audio/L16;rate=16000")
+        assertEquals(4, l16Decoded.pcmBytes.size)
+        assertEquals(16000, l16Decoded.sampleRate)
     }
 }

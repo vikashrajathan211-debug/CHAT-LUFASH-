@@ -113,6 +113,7 @@ import com.example.ui.components.MarkdownText
 import com.example.ui.components.MessageComposer
 import com.example.ui.components.UpgradePlanDialog
 import com.example.ui.components.VoiceModeOverlay
+import com.example.ui.components.VoiceSoundWaveIndicator
 import com.example.ui.theme.LocalLufashColors
 import com.example.voice.VoiceUiState
 import kotlinx.coroutines.delay
@@ -180,7 +181,8 @@ fun ChatHomeScreen(
     onOpenGfMode: () -> Unit = {},
     onContinueMessage: (String) -> Unit = {},
     onPauseVoicePlayback: () -> Unit = {},
-    onResumeVoicePlayback: () -> Unit = {}
+    onResumeVoicePlayback: () -> Unit = {},
+    onReplayVoicePlayback: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -706,6 +708,7 @@ fun ChatHomeScreen(
             onStopPlayback = onStopVoicePlayback,
             onPausePlayback = onPauseVoicePlayback,
             onResumePlayback = onResumeVoicePlayback,
+            onReplayPlayback = onReplayVoicePlayback,
             onDismiss = onCloseVoiceMode
         )
     }
@@ -949,6 +952,16 @@ private fun AssistantMessageRow(
                             contentDescription = if (isSpeaking) stringResource(R.string.voice_stop_playback) else stringResource(R.string.read_aloud),
                             tint = if (isSpeaking) MaterialTheme.colorScheme.primary else lufashColors.textTertiary,
                             modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    if (isSpeaking) {
+                        VoiceSoundWaveIndicator(
+                            isActive = true,
+                            color = MaterialTheme.colorScheme.primary,
+                            barCount = 4,
+                            maxHeight = 14.dp,
+                            barWidth = 2.5.dp,
+                            modifier = Modifier.padding(end = 6.dp)
                         )
                     }
                     if (showRegenerate || message.isError) {

@@ -150,7 +150,8 @@ private fun ChatLufashApp(
                     onOpenGfMode = viewModel::openGfMode,
                     onContinueMessage = viewModel::continueMessage,
                     onPauseVoicePlayback = viewModel::pauseVoicePlayback,
-                    onResumeVoicePlayback = viewModel::resumeVoicePlayback
+                    onResumeVoicePlayback = viewModel::resumeVoicePlayback,
+                    onReplayVoicePlayback = viewModel::replayVoicePlayback
                 )
             }
 
@@ -212,7 +213,8 @@ private fun ChatLufashApp(
                         onConfirmAdultAge = viewModel::confirmGfAdultAge,
                         onDeclineAdultAge = viewModel::declineGfAdultAge,
                         onPauseVoicePlayback = viewModel::pauseVoicePlayback,
-                        onResumeVoicePlayback = viewModel::resumeVoicePlayback
+                        onResumeVoicePlayback = viewModel::resumeVoicePlayback,
+                        onReplayVoicePlayback = viewModel::replayVoicePlayback
                     )
                 }
             }
@@ -247,7 +249,11 @@ private fun ChatLufashApp(
                     onDeleteMemory = viewModel::deleteMemory,
                     onClearMemories = viewModel::clearMemories,
                     gfProfileName = gfProfile?.name,
-                    onEditGfProfile = viewModel::openGfProfileEditFromSettings
+                    onEditGfProfile = viewModel::openGfProfileEditFromSettings,
+                    voiceState = voiceState,
+                    onTestVoice = viewModel::testVoicePlayback,
+                    onStopVoice = viewModel::stopVoicePlayback,
+                    onReplayVoice = viewModel::replayVoicePlayback
                 )
             }
         }

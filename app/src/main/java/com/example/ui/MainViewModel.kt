@@ -1124,6 +1124,14 @@ class MainViewModel @JvmOverloads constructor(
         voiceController.resumeSpeaking()
     }
 
+    fun replayVoicePlayback() {
+        voiceController.replayLast()
+    }
+
+    fun testVoicePlayback(languageName: String) {
+        voiceController.testVoice(languageName = languageName, speechRate = settings.value.speechRate)
+    }
+
     // --- Settings updates ---
 
     fun updateThemeMode(mode: ThemeMode) {

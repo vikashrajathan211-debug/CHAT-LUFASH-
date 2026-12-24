@@ -32,8 +32,14 @@ import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Policy
 import androidx.compose.material.icons.outlined.RecordVoiceOver
+import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.GraphicEq
+import com.example.ui.components.VoiceSoundWaveIndicator
+import com.example.voice.VoiceEngineStatus
+import com.example.voice.VoiceUiState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -122,7 +128,11 @@ fun SettingsScreen(
     onDeleteMemory: (AiMode, String) -> Unit = { _, _ -> },
     onClearMemories: (AiMode) -> Unit = {},
     gfProfileName: String? = null,
-    onEditGfProfile: () -> Unit = {}
+    onEditGfProfile: () -> Unit = {},
+    voiceState: VoiceUiState = VoiceUiState(),
+    onTestVoice: (String) -> Unit = {},
+    onStopVoice: () -> Unit = {},
+    onReplayVoice: () -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     val lufashColors = LocalLufashColors.current
@@ -307,6 +317,74 @@ fun SettingsScreen(
                             onValueChangeFinished = { onSpeechRateChange(localRate) },
                             valueRange = 0.7f..1.6f
                         )
+                    }
+                    HorizontalDivider(color = lufashColors.border, thickness = 1.dp)
+                    SettingsRow(
+                        icon = Icons.Outlined.GraphicEq,
+                        title = "Voice Engine",
+                        subtitle = "${voiceState.engineLabel} · ${voiceState.engineStatus.label}\nChirp 3 HD requires a custom Cloud TTS backend.",
+                        onClick = {},
+                        testTag = "settings_voice_engine_row"
+                    )
+                    HorizontalDivider(color = lufashColors.border, thickness = 1.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(
+                                onClick = {
+                                    if (voiceState.isSpeaking || voiceState.isSynthesizing) {
+                                        onStopVoice()
+                                    } else {
+                                        val lang = if (settings.language in listOf("Hindi", "Hinglish", "English")) settings.language else "Hinglish"
+                                        onTestVoice(lang)
+                                    }
+                                }
+                            )
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                            .testTag("settings_test_voice_button"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (voiceState.isSpeaking || voiceState.isSynthesizing) Icons.Outlined.Stop else Icons.Outlined.RecordVoiceOver,
+                            contentDescription = "Test female voice",
+                            tint = if (voiceState.engineStatus == VoiceEngineStatus.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = when {
+                                    voiceState.isSynthesizing -> "Generating voice sample…"
+                                    voiceState.isSpeaking -> "Stop voice preview"
+                                    else -> "Test female voice (${if (settings.language in listOf("Hindi", "Hinglish", "English")) settings.language else "Hinglish"})"
+                                },
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                            Text(
+                                text = voiceState.error ?: "Plays a real Gemini TTS sample using Indian female voice",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (voiceState.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (voiceState.isSpeaking) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            VoiceSoundWaveIndicator(
+                                isActive = true,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxHeight = 16.dp
+                            )
+                        } else if (voiceState.canReplay && !voiceState.isSynthesizing) {
+                            IconButton(
+                                onClick = onReplayVoice,
+                                modifier = Modifier.testTag("settings_replay_voice_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Replay,
+                                    contentDescription = "Replay voice sample",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -4,6 +4,9 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
+import com.example.BuildConfig
+import com.example.data.remote.AppCheckTokenDiagnostic
+import com.example.data.remote.probeAppCheckTokenStatus
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -199,7 +202,12 @@ class FirebaseAIEngine(
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "AI streaming failed on model=$selectedModel", e)
-            throw mapException(e, selectedModel)
+            val mapped = mapException(e, selectedModel)
+            if (mapped.type == AiErrorType.APP_CHECK_OR_AUTH) {
+                val diag = runAppCheckDiagnosticSafely()
+                throw mapException(e, selectedModel, diag)
+            }
+            throw mapped
         }
     }
 
@@ -251,12 +259,31 @@ class FirebaseAIEngine(
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "generateText failed on model=$modelName", e)
-            throw mapException(e, modelName)
+            val mapped = mapException(e, modelName)
+            if (mapped.type == AiErrorType.APP_CHECK_OR_AUTH) {
+                val diag = runAppCheckDiagnosticSafely()
+                throw mapException(e, modelName, diag)
+            }
+            throw mapped
+        }
+    }
+
+    private suspend fun runAppCheckDiagnosticSafely(): AppCheckTokenDiagnostic? {
+        return try {
+            probeAppCheckTokenStatus()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
         }
     }
 
     companion object {
-        fun mapException(e: Throwable, modelName: String): AiBrainException {
+        fun mapException(
+            e: Throwable,
+            modelName: String,
+            appCheckDiagnostic: AppCheckTokenDiagnostic? = null
+        ): AiBrainException {
             if (e is AiBrainException) return e
 
             val msg = e.message.orEmpty()
@@ -285,10 +312,10 @@ class FirebaseAIEngine(
                         cause = e
                     )
                 }
-                "app check" in lower || "403" in lower || "401" in lower || "permission denied" in lower || "api not enabled" in lower -> {
+                "app check" in lower || "403" in lower || "401" in lower || "permission denied" in lower || "api not enabled" in lower || "service_disabled" in lower || "attestation" in lower -> {
                     AiBrainException(
                         type = AiErrorType.APP_CHECK_OR_AUTH,
-                        message = "Firebase AI Logic authorization/App Check failed. Verify project setup and App Check configuration.",
+                        message = buildAuthDiagnosticMessage(e, msg, lower, appCheckDiagnostic),
                         cause = e
                     )
                 }
@@ -321,6 +348,43 @@ class FirebaseAIEngine(
                     )
                 }
             }
+        }
+
+        private fun buildAuthDiagnosticMessage(
+            e: Throwable,
+            rawMessage: String,
+            lowerMessage: String,
+            diag: AppCheckTokenDiagnostic?
+        ): String {
+            val cleanCause = rawMessage
+                .replace(Regex("[A-Za-z0-9\\-_]{32,}"), "[redacted]")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+                .take(180)
+                .ifBlank { e::class.java.simpleName }
+
+            val hint = when {
+                "api not enabled" in lowerMessage || "service_disabled" in lowerMessage || "firebasevertexai" in lowerMessage ->
+                    "Enable the Firebase AI Logic API in Firebase Console for this project."
+                diag != null && !diag.isInitialized ->
+                    "App Check failed to initialize (${diag.detail})."
+                diag != null && !diag.tokenAcquired ->
+                    if (BuildConfig.DEBUG) {
+                        "Debug App Check token failed (${diag.detail}). Register this device's debug token in Firebase Console > App Check."
+                    } else {
+                        "Play Integrity App Check token failed (${diag.detail}). Register this release APK's SHA-256 and enable Play Integrity in Firebase Console > App Check."
+                    }
+                "app check" in lowerMessage || "attestation" in lowerMessage ->
+                    if (BuildConfig.DEBUG) {
+                        "Verify this device's App Check debug token is registered in Firebase Console."
+                    } else {
+                        "Verify Play Integrity and the release APK SHA-256 are registered in Firebase Console > App Check."
+                    }
+                else ->
+                    "Verify Firebase AI Logic is enabled, google-services.json matches com.aistudio.chatlufash.kqvmnr, and App Check is configured."
+            }
+
+            return "Firebase AI Logic authorization / App Check failed. $hint Detail: $cleanCause"
         }
     }
 }

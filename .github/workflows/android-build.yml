@@ -30,7 +30,7 @@ jobs:
     - name: Checkout repository
     uses: actions/checkout@v4
 
-      - name: Validate Android project structure
+    - name: Validate Android project structure
         shell: bash
         run: |
           set -euo pipefail

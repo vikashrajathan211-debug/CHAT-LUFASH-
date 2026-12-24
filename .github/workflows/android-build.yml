@@ -33,7 +33,8 @@ jobs:
 
       # 2. Install Java
       - name: Setup Java JDK
-        uses: actions/setup-java@v6
+
+    DJ     uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}

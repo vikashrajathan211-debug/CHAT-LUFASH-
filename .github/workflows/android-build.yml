@@ -1,15 +1,12 @@
-
 name: CHAT LUFASH - Complete Android APK Build
 
 on:
   push:
     branches:
       - main
-
   pull_request:
     branches:
       - main
-
   workflow_dispatch:
 
 permissions:
@@ -26,78 +23,76 @@ env:
 
 jobs:
   android-build:
-
     name: CHAT LUFASH Android Build
-
     runs-on: ubuntu-latest
-
     timeout-minutes: 60
 
     steps:
-
       # 1. Checkout
       - name: Checkout Source Code
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
         with:
           persist-credentials: false
 
       # 2. Setup Java
       - name: Setup Java JDK
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
-          check-latest: true
+          java-version: ${{ env.JAVA_VERSION }}
           cache: gradle
 
       # 3. Setup Android SDK
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@v3
 
-      # 4. Install Android SDK Packages
+      # 4. Install Android SDK Packages & Accept Licenses
       - name: Install Android SDK Packages
         shell: bash
         run: |
           set -euo pipefail
 
-          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
+          SDKMANAGER=""
 
-          if [ ! -x "$SDKMANAGER" ]; then
-            SDKMANAGER="$(command -v sdkmanager)"
+          for candidate in \
+            "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
+            "$SDK_ROOT/cmdline-tools/tools/bin/sdkmanager" \
+            "$(command -v sdkmanager || true)"
+          do
+            if [ -n "$candidate" ] && [ -x "$candidate" ]; then
+              SDKMANAGER="$candidate"
+              break
+            fi
+          done
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager not found"
+            exit 1
           fi
 
-          echo "Accepting SDK licenses..."
+          echo "Using sdkmanager: $SDKMANAGER"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          set -o pipefail
 
-          yes | "$SDKMANAGER" --licenses || true
-
-          echo "Updating SDK package metadata..."
-
-          "$SDKMANAGER" --update
-
-          echo "Installing Android packages..."
-
-          "$SDKMANAGER" \
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --update
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
             "platform-tools" \
-            "platforms;android-36" \
-            "build-tools;36.0.0"
+            "platforms;android-${ANDROID_PLATFORM}" \
+            "build-tools;${ANDROID_BUILD_TOOLS}"
 
-          echo "Checking installed SDK packages..."
-
-          "$SDKMANAGER" --list_installed
-
-          test -d "$ANDROID_HOME/platform-tools"
-          test -d "$ANDROID_HOME/platforms/android-36"
-          test -d "$ANDROID_HOME/build-tools/36.0.0"
-
-          echo "Android SDK packages installed successfully."
+          test -d "$SDK_ROOT/platform-tools"
+          test -d "$SDK_ROOT/platforms/android-${ANDROID_PLATFORM}"
+          test -d "$SDK_ROOT/build-tools/${ANDROID_BUILD_TOOLS}"
 
       # 5. Validate Gradle Wrapper
       - name: Validate Gradle Wrapper
-        uses: gradle/actions/wrapper-validation@v6
+        uses: gradle/actions/wrapper-validation@v3
 
       # 6. Setup Gradle
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@v3
         with:
           cache-cleanup: on-success
           add-job-summary: always
@@ -137,16 +132,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
           java -version
           javac -version
-          sdkmanager --version
           ./gradlew --version
 
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "JAVA_HOME=$JAVA_HOME"
-
-      # 9. Optional Debug Keystore
+      # 9. Restore or Generate Debug Keystore
       - name: Restore Debug Keystore
         shell: bash
         env:
@@ -155,18 +145,23 @@ jobs:
           set -euo pipefail
 
           mkdir -p "$HOME/.android"
+          KS="$HOME/.android/debug.keystore"
 
           if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-            printf '%s' "$DEBUG_KEYSTORE_BASE64" \
-              | base64 --decode > "$HOME/.android/debug.keystore"
-
-            keytool -list \
-              -keystore "$HOME/.android/debug.keystore" \
-              -storepass android > /dev/null
-
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 --decode > "$KS"
+            keytool -list -keystore "$KS" -storepass android >/dev/null
             echo "Stable debug keystore restored."
-          else
-            echo "Using generated debug keystore."
+          elif [ ! -f "$KS" ]; then
+            keytool -genkeypair \
+              -keystore "$KS" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US" >/dev/null
+            echo "Generated fallback debug keystore."
           fi
 
       # 10. Run Unit Tests
@@ -174,39 +169,28 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
-          ./gradlew :app:testDebugUnitTest \
-            --no-daemon \
-            --stacktrace
+          ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
 
       # 11. Run Android Lint
       - name: Run Android Lint
         shell: bash
         run: |
           set -euo pipefail
-
-          ./gradlew :app:lintDebug \
-            --no-daemon \
-            --stacktrace
+          ./gradlew :app:lintDebug --no-daemon --stacktrace
 
       # 12. Build Debug APK
       - name: Build Debug APK
         shell: bash
         run: |
           set -euo pipefail
-
-          ./gradlew :app:assembleDebug \
-            --no-daemon \
-            --stacktrace
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
       # 13. Verify Debug APK
       - name: Verify Debug APK
         shell: bash
         run: |
           set -euo pipefail
-
           shopt -s nullglob
-
           apks=(app/build/outputs/apk/debug/*.apk)
 
           if [ "${#apks[@]}" -eq 0 ]; then
@@ -222,7 +206,7 @@ jobs:
 
       # 14. Upload Debug APK
       - name: Upload Debug APK
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: CHAT-LUFASH-DEBUG-APK
           path: app/build/outputs/apk/debug/*.apk
@@ -235,7 +219,7 @@ jobs:
         if: github.event_name != 'pull_request'
         shell: bash
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE_64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
@@ -248,20 +232,11 @@ jobs:
              [ -n "$KEY_ALIAS" ]; then
 
             KEYSTORE="${RUNNER_TEMP}/chat-lufash-upload.jks"
-
-            printf '%s' "$KEYSTORE_BASE64" \
-              | base64 --decode > "$KEYSTORE"
-
-            keytool -list \
-              -keystore "$KEYSTORE" \
-              -storepass "$STORE_PASSWORD" \
-              -alias "$KEY_ALIAS" > /dev/null
-
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+            keytool -list -keystore "$KEYSTORE" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
             echo "ready=true" >> "$GITHUB_OUTPUT"
-
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
-
             echo "::notice::Release build skipped because signing secrets are incomplete."
           fi
 
@@ -275,7 +250,6 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           set -euo pipefail
-
           ./gradlew :app:assembleRelease \
             --no-daemon \
             --stacktrace \
@@ -290,9 +264,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
           shopt -s nullglob
-
           apks=(app/build/outputs/apk/release/*.apk)
 
           if [ "${#apks[@]}" -eq 0 ]; then
@@ -300,8 +272,9 @@ jobs:
             exit 1
           fi
 
+          APKSIGNER="${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS}/apksigner"
           for apk in "${apks[@]}"; do
-            apksigner verify --verbose "$apk"
+            "$APKSIGNER" verify --verbose "$apk"
             sha256sum "$apk"
             ls -lh "$apk"
           done
@@ -309,7 +282,7 @@ jobs:
       # 18. Upload Release APK
       - name: Upload Release APK
         if: steps.release.outputs.ready == 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: CHAT-LUFASH-RELEASE-APK
           path: app/build/outputs/apk/release/*.apk
@@ -326,7 +299,7 @@ jobs:
       # 20. Failure Reports
       - name: Upload Build Diagnostics
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: CHAT-LUFASH-BUILD-DIAGNOSTICS
           path: |

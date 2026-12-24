@@ -1,11 +1,15 @@
 
-name: CHAT LUFASH - Advanced Android Build
+name: CHAT LUFASH - Complete Android APK Build
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+
   pull_request:
-    branches: [main]
+    branches:
+      - main
+
   workflow_dispatch:
 
 permissions:
@@ -17,24 +21,28 @@ concurrency:
 
 env:
   JAVA_VERSION: '21'
-  GRADLE_OPTS: '-Dorg.gradle.daemon=false -Dorg.gradle.parallel=true'
+  ANDROID_PLATFORM: '36'
   ANDROID_BUILD_TOOLS: '36.0.0'
 
 jobs:
   android-build:
-    name: CHAT LUFASH APK Build
+
+    name: CHAT LUFASH Android Build
+
     runs-on: ubuntu-latest
+
     timeout-minutes: 60
 
     steps:
-      # 1. Source checkout
-      - name: Checkout Source
+
+      # 1. Checkout
+      - name: Checkout Source Code
         uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      # 2. Java setup
-      - name: Setup Java
+      # 2. Setup Java
+      - name: Setup Java JDK
         uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -42,72 +50,89 @@ jobs:
           check-latest: true
           cache: gradle
 
-      # 3. Android SDK
+      # 3. Setup Android SDK
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
-        with:
-          accept-android-sdk-licenses: true
-          log-accepted-android-sdk-licenses: false
 
-      # 4. Install SDK packages
+      # 4. Install Android SDK Packages
       - name: Install Android SDK Packages
         shell: bash
         run: |
           set -euo pipefail
 
-          sdkmanager --licenses
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
 
-          sdkmanager \
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          fi
+
+          echo "Accepting SDK licenses..."
+
+          yes | "$SDKMANAGER" --licenses || true
+
+          echo "Updating SDK package metadata..."
+
+          "$SDKMANAGER" --update
+
+          echo "Installing Android packages..."
+
+          "$SDKMANAGER" \
             "platform-tools" \
-            "platforms;android-35" \
             "platforms;android-36" \
-            "platforms;android-37" \
-            "build-tools;35.0.0" \
             "build-tools;36.0.0"
 
-          sdkmanager --list_installed
+          echo "Checking installed SDK packages..."
+
+          "$SDKMANAGER" --list_installed
+
+          test -d "$ANDROID_HOME/platform-tools"
+          test -d "$ANDROID_HOME/platforms/android-36"
+          test -d "$ANDROID_HOME/build-tools/36.0.0"
+
+          echo "Android SDK packages installed successfully."
 
       # 5. Validate Gradle Wrapper
       - name: Validate Gradle Wrapper
         uses: gradle/actions/wrapper-validation@v6
 
-      # 6. Gradle setup
+      # 6. Setup Gradle
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
           cache-cleanup: on-success
           add-job-summary: always
 
-      # 7. Check project
-      - name: Validate Android Project
+      # 7. Check Android Project
+      - name: Validate Android Project Files
         shell: bash
         run: |
           set -euo pipefail
 
           required=(
-            gradlew
-            gradle/wrapper/gradle-wrapper.properties
-            gradle/wrapper/gradle-wrapper.jar
-            app/build.gradle.kts
+            "gradlew"
+            "gradle/wrapper/gradle-wrapper.properties"
+            "gradle/wrapper/gradle-wrapper.jar"
+            "app/build.gradle.kts"
+            "app/src/main/AndroidManifest.xml"
           )
 
           for file in "${required[@]}"; do
             if [ ! -f "$file" ]; then
-              echo "::error::Missing required file: $file"
+              echo "::error::Missing file: $file"
               exit 1
             fi
           done
 
           chmod +x gradlew
 
-          if [ -f app/google-services.json ]; then
+          if [ -f "app/google-services.json" ]; then
             python3 -m json.tool app/google-services.json > /dev/null
-            echo "Google Services JSON syntax valid."
+            echo "Firebase configuration found."
           else
-            echo "::warning::Firebase configuration missing."
+            echo "::warning::Firebase google-services.json missing."
           fi
 
-      # 8. Environment diagnostics
+      # 8. Verify Environment
       - name: Verify Build Environment
         shell: bash
         run: |
@@ -115,12 +140,13 @@ jobs:
 
           java -version
           javac -version
+          sdkmanager --version
           ./gradlew --version
 
           echo "ANDROID_HOME=$ANDROID_HOME"
           echo "JAVA_HOME=$JAVA_HOME"
 
-      # 9. Restore optional debug keystore
+      # 9. Optional Debug Keystore
       - name: Restore Debug Keystore
         shell: bash
         env:
@@ -140,28 +166,30 @@ jobs:
 
             echo "Stable debug keystore restored."
           else
-            echo "Using automatically generated debug keystore."
+            echo "Using generated debug keystore."
           fi
 
-      # 10. Unit tests
+      # 10. Run Unit Tests
       - name: Run Unit Tests
         shell: bash
         run: |
           set -euo pipefail
+
           ./gradlew :app:testDebugUnitTest \
             --no-daemon \
             --stacktrace
 
-      # 11. Android lint
+      # 11. Run Android Lint
       - name: Run Android Lint
         shell: bash
         run: |
           set -euo pipefail
+
           ./gradlew :app:lintDebug \
             --no-daemon \
             --stacktrace
 
-      # 12. Build debug
+      # 12. Build Debug APK
       - name: Build Debug APK
         shell: bash
         run: |
@@ -171,23 +199,23 @@ jobs:
             --no-daemon \
             --stacktrace
 
-      # 13. Verify APK
+      # 13. Verify Debug APK
       - name: Verify Debug APK
         shell: bash
         run: |
           set -euo pipefail
 
           shopt -s nullglob
+
           apks=(app/build/outputs/apk/debug/*.apk)
 
           if [ "${#apks[@]}" -eq 0 ]; then
-            echo "::error::Debug APK missing."
+            echo "::error::Debug APK not generated."
             exit 1
           fi
 
           for apk in "${apks[@]}"; do
             test -s "$apk"
-            echo "APK: $apk"
             ls -lh "$apk"
             sha256sum "$apk"
           done
@@ -201,7 +229,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # 15. Release signing check
+      # 15. Check Release Signing
       - name: Check Release Signing
         id: release
         if: github.event_name != 'pull_request'
@@ -230,14 +258,14 @@ jobs:
               -alias "$KEY_ALIAS" > /dev/null
 
             echo "ready=true" >> "$GITHUB_OUTPUT"
-            echo "Release signing validated."
 
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Release skipped: signing secrets are incomplete."
+
+            echo "::notice::Release build skipped because signing secrets are incomplete."
           fi
 
-      # 16. Signed release build
+      # 16. Build Release APK
       - name: Build Signed Release APK
         if: steps.release.outputs.ready == 'true'
         shell: bash
@@ -256,7 +284,7 @@ jobs:
             -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
             -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
 
-      # 17. Verify release APK
+      # 17. Verify Release APK
       - name: Verify Release APK
         if: steps.release.outputs.ready == 'true'
         shell: bash
@@ -264,10 +292,11 @@ jobs:
           set -euo pipefail
 
           shopt -s nullglob
+
           apks=(app/build/outputs/apk/release/*.apk)
 
           if [ "${#apks[@]}" -eq 0 ]; then
-            echo "::error::Release APK missing."
+            echo "::error::Release APK not generated."
             exit 1
           fi
 
@@ -288,13 +317,13 @@ jobs:
           retention-days: 30
 
       # 19. Cleanup
-      - name: Cleanup Temporary Signing Files
+      - name: Cleanup Temporary Files
         if: always()
         shell: bash
         run: |
           rm -f "${RUNNER_TEMP}/chat-lufash-upload.jks"
 
-      # 20. Failure diagnostics
+      # 20. Failure Reports
       - name: Upload Build Diagnostics
         if: failure()
         uses: actions/upload-artifact@v7
@@ -307,19 +336,20 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      # 21. Build summary
-      - name: Build Summary
+      # 21. Build Summary
+      - name: Generate Build Summary
         if: always()
         shell: bash
         env:
-          BUILD_RESULT: ${{ job.status }}
+          RESULT: ${{ job.status }}
           RELEASE_READY: ${{ steps.release.outputs.ready }}
         run: |
           {
-            echo "## CHAT LUFASH Android Build"
+            echo "## CHAT LUFASH Build Summary"
             echo ""
-            echo "- Build result: $BUILD_RESULT"
-            echo "- Java: $JAVA_VERSION"
-            echo "- Release signing ready: ${RELEASE_READY:-not checked}"
-            echo "- Debug APK: Check uploaded artifacts"
+            echo "- Build: $RESULT"
+            echo "- Java: 21"
+            echo "- Android SDK: 36"
+            echo "- Release Signing: ${RELEASE_READY:-Not checked}"
+            echo "- Debug APK: Check artifacts"
           } >> "$GITHUB_STEP_SUMMARY"

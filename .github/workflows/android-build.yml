@@ -65,7 +65,7 @@ jobs:
         run:
       - name: Generate Debug Keystore
         run: |
-          mkdir -p "$HOME/.android'
+          mkdir -p "$HOME/.android"
           if [ ! -f "$HOME/.android/debug.keystore' ]; then
             keytool -genkeypair \
               -alias androiddebugkey \

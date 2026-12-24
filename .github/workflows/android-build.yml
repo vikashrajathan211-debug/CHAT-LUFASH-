@@ -95,7 +95,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          yes | sdkmanager --licenses > /dev/null || true
+          echo "y" | sdkmanager --licenses > /dev/null || true 
 
           if ! sdkmanager "platform-tools" "$BUILD_TOOLS_PACKAGE" "$COMPILE_SDK_PACKAGE"; then
             echo "::warning::Could not install $COMPILE_SDK_PACKAGE; attempting fallback $COMPILE_SDK_FALLBACK..."

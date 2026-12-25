@@ -44,11 +44,6 @@ jobs:
       - name: Setup Android SDK
         with:
           accept-android-sdk-licenses: true
-        uses: android-actions/setup-android@v3
-              - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          accept-android-sdk-licenses: true
 
       - name: Accept Android SDK Licenses (Fallback)
         shell: bash

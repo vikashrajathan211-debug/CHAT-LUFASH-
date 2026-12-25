@@ -41,21 +41,21 @@ jobs:
 
       - name: 3. Setup Android SDK
         uses: android-actions/setup-android@v3
-        with:
-              accept-sdk-license: true
 
       - name: 4. Accept Licenses & Install Required SDK Packages
         shell: bash
         run: |
           set -euo pipefail
           yes | sdkmanager --licenses > /dev/null || true
+          ACTIVE_BUILD_TOOLS="$BUILD_TOOLS_PACKAGE"
           if ! sdkmanager "platform-tools" "$BUILD_TOOLS_PACKAGE" "$COMPILE_SDK_PACKAGE"; then
             echo "::warning::Could not install $COMPILE_SDK_PACKAGE; attempting fallback $COMPILE_SDK_FALLBACK..."
-            sdkmanager "platform-tools" "$BUILD_TOOLS_PACKAGE" "$COMPILE_SDK_FALLBACK"
+            sdkmanager "platform-tools" "build-tools;35.0.0" "$COMPILE_SDK_FALLBACK"
+            ACTIVE_BUILD_TOOLS="build-tools;35.0.0"
           fi
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           echo "SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "APKSIGNER=$SDK_ROOT/build-tools/37.0.0/apksigner" >> "$GITHUB_ENV"
+          echo "APKSIGNER=$SDK_ROOT/${ACTIVE_BUILD_TOOLS}/apksigner" >> "$GITHUB_ENV"
 
       - name: 5. Validate Project Structure & Gradle Wrapper
         shell: bash
@@ -280,8 +280,8 @@ jobs:
             echo "| Debug APK Size | \`${{ steps.debug_apk_info.outputs.size || 'not built' }}\` |"
             echo "| Debug APK SHA-256 | \`${{ steps.debug_apk_info.outputs.sha256 || 'n/a' }}\` |"
             echo "| Release APK Built | \`${{ steps.release_check.outputs.can_build_release || 'false' }}\` |"
-            echo "| Release APK Size | \`${{ steps.release_apk_info.outputs.size || 'skipped' }}\` |"
-            echo "| Release APK SHA-256 | \`${{ steps.release_apk_info.outputs.sha256 || 'n/a' }}\` |"
+            echo "| Release APK Size | \`${{ steps.release_check.outputs.size || 'skipped' }}\` |"
+            echo "| Release APK SHA-256 | \`${{ steps.release_check.outputs.sha256 || 'n/a' }}\` |"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: 20. Upload Diagnostic Reports on Failure

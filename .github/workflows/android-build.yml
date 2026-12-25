@@ -65,12 +65,6 @@ jobs:
           echo "Android SDK: $SDK_ROOT"
           ls -la "$SDK_ROOT"
 
-      # 5. Accept Android SDK licenses
-      - name: Accept Android SDK Licenses
-        shell: bash
-        run: |
-          set -euo pipefail
-
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
 

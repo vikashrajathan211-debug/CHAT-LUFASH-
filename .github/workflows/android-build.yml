@@ -44,6 +44,8 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          accept-licenses: true
 
       - name: Verify SDK Location & Locate sdkmanager
         id: locate_sdk

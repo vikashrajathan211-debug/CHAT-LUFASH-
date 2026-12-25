@@ -32,7 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
-    steps:
+  steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 

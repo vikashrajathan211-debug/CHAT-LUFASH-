@@ -40,6 +40,8 @@ jobs:
           java-version: ${{ env.JAVA_VERSION }}
 
       - name: 3. Setup Android SDK
+        with:
+              accept-license: true
         uses: android-actions/setup-android@v3
 
       - name: 4. Accept Licenses & Install Required SDK Packages

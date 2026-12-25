@@ -43,7 +43,7 @@ jobs:
       # 3. Setup Android SDK
       - name: Setup Android SDK
         with:
-          accept-licenses: true
+          accept-android-sdk-licenses: true
         uses: android-actions/setup-android@v3
 
       # 4. Verify Android SDK location

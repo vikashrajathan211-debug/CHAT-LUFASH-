@@ -42,7 +42,7 @@ jobs:
 
       # 3. Setup Android SDK
       - name: Setup Android SDK
-        android-actions/setup-android@v3 
+        uses: android-actions/setup-android@v3
         with:
           accept-android-sdk-licenses: true
 
@@ -54,7 +54,6 @@ jobs:
             SDKMANAGER="$(find "${ANDROID_HOME}" -name sdkmanager -type f 2>/dev/null | head -n 1)"
           fi
           yes | "$SDKMANAGER" --sdk_root="${ANDROID_HOME}" --licenses || true
-
 
       # 4. Verify Android SDK location
       - name: Locate Android SDK

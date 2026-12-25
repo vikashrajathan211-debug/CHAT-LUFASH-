@@ -41,6 +41,8 @@ jobs:
 
       - name: 3. Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+              accept-license: true
 
       - name: 4. Accept Licenses & Install Required SDK Packages
         shell: bash

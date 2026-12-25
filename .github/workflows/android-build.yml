@@ -45,6 +45,20 @@ jobs:
         with:
           accept-android-sdk-licenses: true
         uses: android-actions/setup-android@v3
+              - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: true
+
+      - name: Accept Android SDK Licenses (Fallback)
+        shell: bash
+        run: |
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "${ANDROID_HOME}" -name sdkmanager -type f 2>/dev/null | head -n 1)"
+          fi
+          yes | "$SDKMANAGER" --sdk_root="${ANDROID_HOME}" --licenses || true
+
 
       # 4. Verify Android SDK location
       - name: Locate Android SDK

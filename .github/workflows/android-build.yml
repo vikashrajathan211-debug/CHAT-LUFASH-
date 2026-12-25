@@ -42,6 +42,12 @@ jobs:
 
       # 3. Setup Android SDK
       - name: Setup Android SDK
+        with:
+             cmdline-tools-version: 12266719
+               accept-android-sdk-licenses: true
+               log-accepted-android-sdk-licenses: true
+               packages: tools platform-tools
+             env:
         uses: android-actions/setup-android@v3
 
       # 4. Verify Android SDK location
